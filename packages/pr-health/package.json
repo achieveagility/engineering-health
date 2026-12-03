@@ -1,0 +1,10 @@
+{
+  "name": "@engineering-health/pr-health",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@engineering-health/engine": "workspace:*"
+  },
+  "scripts": { "test": "node --test src/*.test.ts" }
+}

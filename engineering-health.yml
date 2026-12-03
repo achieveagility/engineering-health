@@ -1,0 +1,12 @@
+version: 1
+
+github:
+  repositories:
+    - aaos/engineering-health
+    # Add more owner/repo entries to include them in the same digest.
+
+thresholds:
+  awaitingFirstReview: 2
+  changesRequested: 3
+  approvedNotMerged: 1
+  stale: 30

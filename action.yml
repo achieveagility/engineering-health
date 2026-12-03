@@ -1,0 +1,73 @@
+name: Engineering Health
+description: Report GitHub pull request health and optionally send a Slack digest.
+branding:
+  icon: git-pull-request
+  color: blue
+
+inputs:
+  config:
+    description: Inline Engineering Health YAML. Supply either config or config-path.
+    required: false
+  config-path:
+    description: Path to an Engineering Health YAML file in the checked-out caller workspace.
+    required: false
+  github-token:
+    description: Token with read access to the configured repositories. Defaults to the workflow token.
+    required: false
+  slack-webhook-url:
+    description: Slack incoming webhook. Required when send is true.
+    required: false
+  send:
+    description: Set to true to post one digest to Slack.
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v6
+      with:
+        node-version: 24
+        package-manager-cache: false
+    - name: Install runtime dependencies
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: |
+        package_manager="$(node -p 'require("./package.json").packageManager')"
+        npm exec --yes --ignore-scripts --package "$package_manager" -- \
+          pnpm install --prod --frozen-lockfile --ignore-scripts
+    - name: Generate PR health digest
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token || github.token }}
+        SLACK_WEBHOOK_URL: ${{ inputs.slack-webhook-url }}
+        DIGEST_CONFIG: ${{ inputs.config }}
+        DIGEST_CONFIG_PATH: ${{ inputs.config-path }}
+        SEND_TO_SLACK: ${{ inputs.send }}
+      run: |
+        if [[ -n "$DIGEST_CONFIG" && -n "$DIGEST_CONFIG_PATH" ]] ||
+           [[ -z "$DIGEST_CONFIG" && -z "$DIGEST_CONFIG_PATH" ]]; then
+          echo "Supply exactly one of config and config-path." >&2
+          exit 1
+        fi
+        case "$SEND_TO_SLACK" in
+          true|false) ;;
+          *) echo "send must be true or false." >&2; exit 1 ;;
+        esac
+
+        if [[ -n "$DIGEST_CONFIG" ]]; then
+          config_file="$(mktemp "$RUNNER_TEMP/engineering-health.XXXXXX")"
+          printf '%s\n' "$DIGEST_CONFIG" > "$config_file"
+        else
+          config_file="$GITHUB_WORKSPACE/$DIGEST_CONFIG_PATH"
+        fi
+
+        args=(--config "$config_file")
+        if [[ "$SEND_TO_SLACK" == "true" ]]; then
+          args+=(--send)
+        fi
+
+        fence='```'
+        printf '## PR Health Digest\n\n%stext\n' "$fence" >> "$GITHUB_STEP_SUMMARY"
+        trap 'printf "%s\n" "$fence" >> "$GITHUB_STEP_SUMMARY"' EXIT
+        node "$GITHUB_ACTION_PATH/apps/cli/src/main.ts" "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
