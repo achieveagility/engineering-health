@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: aaos/engineering-health@REPLACE_WITH_COMMIT_SHA
+      - uses: aaos/engineering-health@v1
         with:
           config: |
             version: 1

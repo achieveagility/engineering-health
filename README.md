@@ -1,6 +1,56 @@
 # Engineering Health
 
-Engineering working agreements as code. The first feature is a daily Slack digest for open GitHub pull requests. It runs locally or in GitHub Actions with your credentials.
+Engineering Health reports which GitHub pull requests need attention and can send a daily summary to Slack.
+
+## Quick start
+
+In the repository where you want the workflow to run, save this file as `.github/workflows/pr-health.yml` on the default branch. Replace the example repository names with the repos you want to monitor. Use a private workflow repository for private PR data, because repository names and findings appear in its Actions logs and job summary.
+
+```yaml
+name: PR Health Digest
+on:
+  schedule:
+    - cron: "15 9 * * *"
+  workflow_dispatch:
+    inputs:
+      send:
+        description: Post one digest to Slack
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: pr-health-digest
+
+jobs:
+  digest:
+    if: github.ref_name == github.event.repository.default_branch && (github.event_name == 'workflow_dispatch' || vars.PR_HEALTH_ENABLED == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: aaos/engineering-health@v1
+        with:
+          config: |
+            version: 1
+            github:
+              repositories:
+                - your-org/repo-one
+                - your-org/repo-two
+          github-token: ${{ secrets.PR_HEALTH_GITHUB_TOKEN || github.token }}
+          slack-webhook-url: ${{ secrets.SLACK_WEBHOOK_URL }}
+          send: ${{ github.event_name == 'schedule' || inputs.send }}
+```
+
+You can also copy [the workflow file](examples/pr-health-workflow.yml) directly.
+
+1. **Preview the digest.** In your repository's **Actions** tab, open **PR Health Digest → Run workflow** and leave **send** unchecked. Open the completed run's job summary to see the report. If the workflow monitors only its own repository, the built-in token is enough. For other repositories, add `PR_HEALTH_GITHUB_TOKEN` as an Actions secret with read access to each target repository before running the workflow. [GitHub workflow token permissions](https://docs.github.com/en/actions/concepts/security/github_token)
+2. **Connect Slack.** Create an [incoming webhook](https://api.slack.com/messaging/webhooks) for the destination channel and save its URL as the `SLACK_WEBHOOK_URL` Actions secret in the workflow repository. Run again with **send** checked to post one digest.
+3. **Enable daily posting.** In the workflow repository, go to **Settings → Secrets and variables → Actions → Variables** and set `PR_HEALTH_ENABLED` to `true`. The example posts daily at 09:15 UTC. Edit the cron expression in the workflow to change the schedule.
+
+## Example digest
 
 ```text
 PR Health · 2026-12-03 UTC
@@ -11,6 +61,28 @@ acme/web
 Needs attention
 • acme/web#142 — Awaiting first review for 3 days. Assign or complete a review.
 ```
+
+## Action inputs
+
+Pass either `config` or `config-path`. The [sample configuration](engineering-health.yml) shows how to override the PR age thresholds.
+
+| Input | What to pass |
+| --- | --- |
+| `config` | Inline YAML with your repository list and optional thresholds. |
+| `config-path` | Path to a YAML file relative to the caller repository. Check out that repo before running the action. |
+| `github-token` | A token with read access to the target repos. Defaults to the workflow token. |
+| `slack-webhook-url` | The destination channel's webhook URL, passed from an Actions secret. Required when sending. |
+| `send` | Set to `true` to post once to Slack. Defaults to `false`. |
+
+The digest shows incomplete data when a repository cannot be read and exits nonzero so failed reads are visible. Slack caps the list at ten repositories and eight findings. The full report stays available in the console and JSON outputs.
+
+## How the counts and rules work
+
+Open includes drafts. Drafts are counted separately and excluded from findings. Summary counts can overlap. An approved PR with a known merge blocker counts as both approved and merge blocked. Approval uses GitHub's aggregate review decision. A missing decision stays unknown.
+
+Thresholds are elapsed 24-hour days. First-review age starts when the PR became ready or was reopened, whichever happened later. Changes requested are flagged while the head is still the reviewed commit. Approved PRs are flagged when GitHub reports a clean merge state and the approval or latest code update is old enough. Stale measures time since the most recent of PR creation, readiness, reopening, the head commit timestamp, or a submitted review. Ordinary comments and label edits do not reset that clock.
+
+The workflow reports findings and suggestions. It uses read-only GitHub permissions and leaves closing decisions to maintainers.
 
 ## Run locally
 
@@ -25,26 +97,6 @@ pnpm --silent digest --format json
 ```
 
 These commands preview the report. To post it, set `SLACK_WEBHOOK_URL` to an [incoming webhook](https://api.slack.com/messaging/webhooks) for the target channel and run `pnpm digest --send`.
-
-## Install the GitHub Action
-
-Copy [the workflow](examples/pr-health-workflow.yml) to `.github/workflows/pr-health.yml` on the caller repository's default branch. List your repositories in the inline config and replace `REPLACE_WITH_COMMIT_SHA` with the SHA of a published Engineering Health revision. The action sets up its own runtime on the runner. Repo names and findings appear in the caller's logs and job summary, so use a private caller for private repo data.
-
-1. Add `PR_HEALTH_GITHUB_TOKEN` as an Actions secret if you monitor repositories outside the caller. Give it read access to the listed repos. The default [workflow token](https://docs.github.com/en/actions/concepts/security/github_token) is scoped to the caller repository.
-2. Add `SLACK_WEBHOOK_URL` as an Actions secret for the channel that should receive the digest.
-3. Run **Actions → PR Health Digest → Run workflow** with **send** unchecked to preview the report or checked to post one digest. Set the repository variable `PR_HEALTH_ENABLED` to `true` when you want the same workflow to post daily at 09:15 UTC.
-
-The step can also be added to an existing workflow. Grant it `contents: read` and `pull-requests: read`, and pass either `config` (inline YAML) or `config-path` (relative to the caller workspace after checkout). `github-token` defaults to the workflow token. `send` defaults to `false` and requires `slack-webhook-url` when enabled.
-
-The digest shows incomplete data when a repository cannot be read and exits nonzero so failed reads are visible. Slack caps the list at ten repositories and eight findings. The full report stays available in the console and JSON outputs.
-
-## How the counts and rules work
-
-Open includes drafts. Drafts are counted separately and excluded from findings. Summary counts can overlap. An approved PR with a known merge blocker counts as both approved and merge blocked. Approval uses GitHub's aggregate review decision. A missing decision stays unknown.
-
-Thresholds are elapsed 24-hour days. First-review age starts when the PR became ready or was reopened, whichever happened later. Changes requested are flagged while the head is still the reviewed commit. Approved PRs are flagged when GitHub reports a clean merge state and the approval or latest code update is old enough. Stale measures time since the most recent of PR creation, readiness, reopening, the head commit timestamp, or a submitted review. Ordinary comments and label edits do not reset that clock.
-
-The workflow reports findings and suggestions. It uses read-only GitHub permissions and leaves closing decisions to maintainers.
 
 ## Workspace
 
