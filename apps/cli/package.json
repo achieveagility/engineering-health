@@ -1,0 +1,11 @@
+{
+  "name": "@engineering-health/cli",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@engineering-health/pr-health": "workspace:*",
+    "@engineering-health/reporter-slack": "workspace:*",
+    "@engineering-health/source-github": "workspace:*",
+    "yaml": "^2.8.2"
+  }
+}

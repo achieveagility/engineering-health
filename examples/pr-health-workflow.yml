@@ -1,0 +1,35 @@
+name: PR Health Digest
+on:
+  schedule:
+    - cron: "15 9 * * *"
+  workflow_dispatch:
+    inputs:
+      send:
+        description: Post one digest to Slack
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: pr-health-digest
+
+jobs:
+  digest:
+    if: github.ref_name == github.event.repository.default_branch && (github.event_name == 'workflow_dispatch' || vars.PR_HEALTH_ENABLED == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: aaos/engineering-health@REPLACE_WITH_COMMIT_SHA
+        with:
+          config: |
+            version: 1
+            github:
+              repositories:
+                - your-org/repo-one
+                - your-org/repo-two
+          github-token: ${{ secrets.PR_HEALTH_GITHUB_TOKEN || github.token }}
+          slack-webhook-url: ${{ secrets.SLACK_WEBHOOK_URL }}
+          send: ${{ github.event_name == 'schedule' || inputs.send }}
